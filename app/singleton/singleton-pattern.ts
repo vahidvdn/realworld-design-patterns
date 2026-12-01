@@ -1,98 +1,119 @@
-export type LogLevel = "debug" | "info" | "warn" | "error";
+export type Row = Record<string, unknown>;
 
-const LEVEL_PRIORITY: Record<LogLevel, number> = {
-  debug: 0,
-  info: 1,
-  warn: 2,
-  error: 3,
-};
+// Simulates the database server: it only accepts a limited number of connections
+export class DatabaseServer {
+  static readonly MAX_CONNECTIONS = 25;
+  private static openConnections = 0;
 
-export interface LogEntry {
-  level: LogLevel;
-  context: string;
-  message: string;
-  timestamp: Date;
+  static connect(count: number) {
+    if (this.openConnections + count > this.MAX_CONNECTIONS) {
+      throw new Error(
+        `Too many connections (${this.openConnections}/${this.MAX_CONNECTIONS} in use)`,
+      );
+    }
+    this.openConnections += count;
+  }
+
+  static getOpenConnections(): number {
+    return this.openConnections;
+  }
+
+  // Only meant for tests
+  static reset() {
+    this.openConnections = 0;
+  }
 }
 
-export class Logger {
-  // private static instance (only one!)
-  private static instance: Logger | null = null;
+// A pool of connections, opened up front (expensive!)
+export class ConnectionPool {
+  static readonly SIZE = 10;
+  private static created = 0;
 
-  private level: LogLevel = "info";
-  private readonly entries: LogEntry[] = [];
+  readonly id: number;
 
-  // private constructor: `new Logger()` is not allowed outside this class
-  private constructor() {
-    console.log("Logger initialized (expensive setup happens only once)");
-  }
-
-  // public static getInstance(): the global access point
-  static getInstance(): Logger {
-    if (!Logger.instance) {
-      Logger.instance = new Logger();
-    }
-    return Logger.instance;
-  }
-
-  setLevel(level: LogLevel) {
-    this.level = level;
-  }
-
-  getLevel(): LogLevel {
-    return this.level;
-  }
-
-  log(level: LogLevel, context: string, message: string) {
-    if (LEVEL_PRIORITY[level] < LEVEL_PRIORITY[this.level]) return;
-
-    const entry: LogEntry = { level, context, message, timestamp: new Date() };
-    this.entries.push(entry);
+  constructor() {
+    DatabaseServer.connect(ConnectionPool.SIZE);
+    this.id = ++ConnectionPool.created;
     console.log(
-      `[${entry.timestamp.toISOString()}] ${level.toUpperCase()} [${context}] ${message}`,
+      `Connection pool #${this.id} created (${ConnectionPool.SIZE} connections)`,
     );
   }
 
-  getEntries(): readonly LogEntry[] {
-    return this.entries;
+  // Only meant for tests
+  static reset() {
+    this.created = 0;
+  }
+}
+
+export class Database {
+  // private static instance (only one!)
+  private static instance: Database | null = null;
+
+  private readonly pool = new ConnectionPool();
+  private readonly executed: string[] = [];
+
+  // private constructor: `new Database()` is not allowed outside this class
+  private constructor() {}
+
+  // public static getInstance(): the global access point
+  static getInstance(): Database {
+    if (!Database.instance) {
+      Database.instance = new Database();
+    }
+    return Database.instance;
+  }
+
+  query(sql: string): Row[] {
+    this.executed.push(sql);
+    console.log(`[pool #${this.pool.id}] ${sql}`);
+    return [];
+  }
+
+  getPoolId(): number {
+    return this.pool.id;
+  }
+
+  getExecutedQueries(): readonly string[] {
+    return this.executed;
   }
 
   // Only meant for tests, so each test starts from a fresh instance
   static resetInstance() {
-    Logger.instance = null;
+    Database.instance = null;
   }
 }
 
-// Different parts of the application, all sharing the same logger
+// Different parts of the application, all sharing the same database
 export class UserService {
-  private readonly logger = Logger.getInstance();
+  readonly db = Database.getInstance();
 
-  register(email: string) {
-    this.logger.log("info", "UserService", `User registered: ${email}`);
+  findById(id: number): Row[] {
+    return this.db.query(`SELECT * FROM users WHERE id = ${id}`);
   }
 }
 
-export class PaymentService {
-  private readonly logger = Logger.getInstance();
+export class OrderService {
+  readonly db = Database.getInstance();
 
-  charge(amount: number) {
-    this.logger.log("debug", "PaymentService", `Charging ${amount} EUR`);
-    this.logger.log("info", "PaymentService", `Payment of ${amount} EUR done`);
+  findByUser(userId: number): Row[] {
+    return this.db.query(`SELECT * FROM orders WHERE user_id = ${userId}`);
   }
 }
 
 // Example usage
 export function main() {
-  // Configure once, at application bootstrap
-  Logger.getInstance().setLevel("debug");
+  const userService = new UserService();
+  const orderService = new OrderService();
 
-  new UserService().register("john@example.com");
-  new PaymentService().charge(49);
+  userService.findById(1);
+  orderService.findByUser(1);
 
+  console.log("Same instance:", userService.db === orderService.db);
+  console.log("Open connections:", DatabaseServer.getOpenConnections());
   console.log(
-    "Same instance everywhere:",
-    Logger.getInstance() === Logger.getInstance(),
+    "Total queries:",
+    Database.getInstance().getExecutedQueries().length,
   );
-  console.log("Total entries:", Logger.getInstance().getEntries().length);
 }
 
 /* istanbul ignore next */
