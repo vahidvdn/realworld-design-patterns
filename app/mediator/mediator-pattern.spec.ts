@@ -77,12 +77,13 @@ describe("Mediator Pattern", () => {
     expect(solo.getStock("keyboard")).toBe(4);
   });
 
-  it("should run the example", () => {
+  it("should run the example and charge the subscription alone", () => {
     main();
 
-    expect(console.log).toHaveBeenCalledWith("Emails:", [
-      "Order A-100 confirmed",
-      "Order A-101 cancelled",
-    ]);
+    expect(console.log).toHaveBeenCalledWith(
+      'Email: "Order A-100 confirmed" sent to john@example.com',
+    );
+    expect(console.log).toHaveBeenCalledWith("Payment: charged 9 EUR");
+    expect(console.log).not.toHaveBeenCalledWith("Payment: refunded 9 EUR");
   });
 });

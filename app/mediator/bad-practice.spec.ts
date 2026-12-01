@@ -25,7 +25,7 @@ describe("Mediator Pattern bad practice", () => {
     jest.spyOn(console, "log").mockImplementation(() => {});
     email = new BadEmail();
     inventory = new BadInventory({ keyboard: 1 }, email);
-    payment = new BadPayment("card", inventory, email);
+    payment = new BadPayment(inventory, email);
     checkout = new BadCheckout(payment);
   });
 
@@ -57,26 +57,23 @@ describe("Mediator Pattern bad practice", () => {
     expect(email.sent).toEqual(["Order A-100 cancelled"]);
   });
 
-  it("should refund through the wrong payment once a second one is wired", () => {
-    const paypal = new BadPayment("paypal", inventory, email);
-    const cardRefund = jest.spyOn(payment, "refund");
-    const paypalRefund = jest.spyOn(paypal, "refund");
+  it("should not be able to charge without also touching inventory and email", () => {
+    const reserve = jest.spyOn(inventory, "reserve");
+    const refund = jest.spyOn(payment, "refund");
 
-    checkout.placeOrder({ ...order, item: "mouse" }); // paid by card
+    payment.charge({ ...order, id: "SUB-1", item: "premium-plan" });
 
-    expect(cardRefund).not.toHaveBeenCalled();
-    expect(paypalRefund).toHaveBeenCalled();
+    expect(reserve).toHaveBeenCalled();
+    expect(refund).toHaveBeenCalled();
+    expect(email.sent).toEqual(["Order SUB-1 cancelled"]);
   });
 
-  it("should run the example and refund a card payment via PayPal", () => {
+  it("should run the example and wrongly cancel the subscription", () => {
     main();
 
-    expect(console.log).toHaveBeenCalledWith("Payment (card): charged 49 EUR");
+    expect(console.log).toHaveBeenCalledWith("Payment: refunded 9 EUR");
     expect(console.log).toHaveBeenCalledWith(
-      "Payment (paypal): refunded 49 EUR",
-    );
-    expect(console.log).not.toHaveBeenCalledWith(
-      "Payment (card): refunded 49 EUR",
+      'Email: "Order SUB-1 cancelled" sent to john@example.com',
     );
   });
 });

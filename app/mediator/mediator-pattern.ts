@@ -111,18 +111,25 @@ export function main() {
   const email = new Email();
   new CheckoutMediator(checkout, payment, inventory, email);
 
-  const order: Order = {
+  // 1) Normal checkout: the mediator runs the whole flow
+  checkout.placeOrder({
     id: "A-100",
     item: "keyboard",
     quantity: 1,
     amount: 49,
     email: "john@example.com",
-  };
+  });
 
-  checkout.placeOrder(order); // charged, reserved, confirmed
-  checkout.placeOrder({ ...order, id: "A-101" }); // charged, out of stock, refunded
-
-  console.log("Emails:", email.sent);
+  // 2) Charge a monthly subscription fee: just a payment.
+  //    Payment doesn't know Inventory or Email, so we can use it alone ✅
+  new Payment().charge({
+    id: "SUB-1",
+    item: "premium-plan",
+    quantity: 1,
+    amount: 9,
+    email: "john@example.com",
+  });
+  // ✅ Payment: charged 9 EUR (nothing else happens)
 }
 
 /* istanbul ignore next */
