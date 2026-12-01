@@ -1,78 +1,59 @@
-import { LogEntry, LogLevel } from "./singleton-pattern";
+import { ConnectionPool, DatabaseServer, Row } from "./singleton-pattern";
 
-const LEVEL_PRIORITY: Record<LogLevel, number> = {
-  debug: 0,
-  info: 1,
-  warn: 2,
-  error: 3,
-};
+export class BadDatabase {
+  private readonly pool = new ConnectionPool();
+  private readonly executed: string[] = [];
 
-export class BadLogger {
-  private level: LogLevel = "info";
-  private readonly entries: LogEntry[] = [];
+  // public constructor: anybody can create as many databases (pools) as they want
+  constructor() {}
 
-  // public constructor: anybody can create as many loggers as they want
-  constructor() {
-    console.log("Logger initialized (expensive setup happens again!)");
+  query(sql: string): Row[] {
+    this.executed.push(sql);
+    console.log(`[pool #${this.pool.id}] ${sql}`);
+    return [];
   }
 
-  setLevel(level: LogLevel) {
-    this.level = level;
+  getPoolId(): number {
+    return this.pool.id;
   }
 
-  getLevel(): LogLevel {
-    return this.level;
-  }
-
-  log(level: LogLevel, context: string, message: string) {
-    if (LEVEL_PRIORITY[level] < LEVEL_PRIORITY[this.level]) return;
-
-    const entry: LogEntry = { level, context, message, timestamp: new Date() };
-    this.entries.push(entry);
-    console.log(
-      `[${entry.timestamp.toISOString()}] ${level.toUpperCase()} [${context}] ${message}`,
-    );
-  }
-
-  getEntries(): readonly LogEntry[] {
-    return this.entries;
+  getExecutedQueries(): readonly string[] {
+    return this.executed;
   }
 }
 
 export class BadUserService {
-  readonly logger = new BadLogger(); // Instance A
+  readonly db = new BadDatabase(); // pool #1
 
-  register(email: string) {
-    this.logger.log("info", "UserService", `User registered: ${email}`);
+  findById(id: number): Row[] {
+    return this.db.query(`SELECT * FROM users WHERE id = ${id}`);
   }
 }
 
-export class BadPaymentService {
-  readonly logger = new BadLogger(); // Instance B
+export class BadOrderService {
+  readonly db = new BadDatabase(); // pool #2, #3 ...
 
-  charge(amount: number) {
-    this.logger.log("debug", "PaymentService", `Charging ${amount} EUR`);
-    this.logger.log("info", "PaymentService", `Payment of ${amount} EUR done`);
+  findByUser(userId: number): Row[] {
+    return this.db.query(`SELECT * FROM orders WHERE user_id = ${userId}`);
   }
 }
 
 export function main() {
-  // Configure the "application" logger... Instance C
-  const appLogger = new BadLogger();
-  appLogger.setLevel("debug");
-
   const userService = new BadUserService();
-  const paymentService = new BadPaymentService();
+  const orderService = new BadOrderService();
 
-  userService.register("john@example.com");
-  paymentService.charge(49); // debug log is silently dropped!
+  userService.findById(1);
+  orderService.findByUser(1);
 
-  console.log("App logger entries:", appLogger.getEntries().length); // 0
-  console.log("User logger entries:", userService.logger.getEntries().length); // 1
-  console.log(
-    "Payment logger entries:",
-    paymentService.logger.getEntries().length,
-  ); // 1
+  console.log("Same instance:", userService.db === orderService.db); // false
+  console.log("Open connections:", DatabaseServer.getOpenConnections()); // 20
+
+  // One more call site, one more pool... the DB server runs out of connections
+  try {
+    new BadOrderService();
+  } catch (error) {
+    console.log("Error:", (error as Error).message);
+  }
 }
 
 /* istanbul ignore next */

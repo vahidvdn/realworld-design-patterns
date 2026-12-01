@@ -1,13 +1,17 @@
 import {
-  Logger,
+  ConnectionPool,
+  Database,
+  DatabaseServer,
   main,
-  PaymentService,
+  OrderService,
   UserService,
 } from "./singleton-pattern";
 
 describe("Singleton Pattern", () => {
   beforeEach(() => {
-    Logger.resetInstance();
+    Database.resetInstance();
+    ConnectionPool.reset();
+    DatabaseServer.reset();
     jest.spyOn(console, "log").mockImplementation(() => {});
   });
 
@@ -16,64 +20,59 @@ describe("Singleton Pattern", () => {
   });
 
   it("should always return the same instance", () => {
-    const a = Logger.getInstance();
-    const b = Logger.getInstance();
-
-    expect(a).toBe(b);
+    expect(Database.getInstance()).toBe(Database.getInstance());
   });
 
-  it("should initialize only once", () => {
-    Logger.getInstance();
-    Logger.getInstance();
-    Logger.getInstance();
+  it("should create the connection pool only once", () => {
+    Database.getInstance();
+    Database.getInstance();
+    Database.getInstance();
 
-    const initCalls = (console.log as jest.Mock).mock.calls.filter(([msg]) =>
-      String(msg).startsWith("Logger initialized"),
+    const poolCalls = (console.log as jest.Mock).mock.calls.filter(([msg]) =>
+      String(msg).startsWith("Connection pool"),
     );
-    expect(initCalls).toHaveLength(1);
+    expect(poolCalls).toHaveLength(1);
+    expect(DatabaseServer.getOpenConnections()).toBe(ConnectionPool.SIZE);
   });
 
-  it("should default to the info level", () => {
-    expect(Logger.getInstance().getLevel()).toBe("info");
+  it("should share the same instance across services", () => {
+    const userService = new UserService();
+    const orderService = new OrderService();
+
+    expect(userService.db).toBe(orderService.db);
+    expect(userService.db.getPoolId()).toBe(1);
   });
 
-  it("should share configuration across all services", () => {
-    Logger.getInstance().setLevel("debug");
-    expect(Logger.getInstance().getLevel()).toBe("debug");
+  it("should share state across services", () => {
+    new UserService().findById(1);
+    new OrderService().findByUser(1);
 
-    new PaymentService().charge(49);
-
-    const entries = Logger.getInstance().getEntries();
-    expect(entries).toHaveLength(2);
-    expect(entries[0].level).toBe("debug");
-  });
-
-  it("should collect logs from all services in one place", () => {
-    new UserService().register("john@example.com");
-    new PaymentService().charge(49);
-
-    const entries = Logger.getInstance().getEntries();
-    expect(entries.map((e) => e.context)).toEqual([
-      "UserService",
-      "PaymentService",
+    expect(Database.getInstance().getExecutedQueries()).toEqual([
+      "SELECT * FROM users WHERE id = 1",
+      "SELECT * FROM orders WHERE user_id = 1",
     ]);
   });
 
-  it("should filter out logs below the configured level", () => {
-    const logger = Logger.getInstance();
-    logger.setLevel("warn");
+  it("should never exhaust DB connections, however many call sites", () => {
+    for (let i = 0; i < 100; i++) {
+      new UserService();
+      new OrderService();
+    }
 
-    logger.log("info", "Test", "ignored");
-    logger.log("error", "Test", "kept");
-
-    expect(logger.getEntries()).toHaveLength(1);
-    expect(logger.getEntries()[0].message).toBe("kept");
+    expect(DatabaseServer.getOpenConnections()).toBe(ConnectionPool.SIZE);
   });
 
-  it("should run the example with one shared logger", () => {
+  it("should reject connections beyond the server limit", () => {
+    DatabaseServer.connect(DatabaseServer.MAX_CONNECTIONS);
+
+    expect(() => DatabaseServer.connect(1)).toThrow("Too many connections");
+  });
+
+  it("should run the example with one shared database", () => {
     main();
 
-    expect(console.log).toHaveBeenCalledWith("Same instance everywhere:", true);
-    expect(console.log).toHaveBeenCalledWith("Total entries:", 3);
+    expect(console.log).toHaveBeenCalledWith("Same instance:", true);
+    expect(console.log).toHaveBeenCalledWith("Open connections:", 10);
+    expect(console.log).toHaveBeenCalledWith("Total queries:", 2);
   });
 });

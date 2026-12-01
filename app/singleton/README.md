@@ -8,74 +8,70 @@ The Singleton pattern ensures a class has **only one instance** and provides a *
 
 When to use the Singleton pattern:
 
-- You need exactly one shared resource across the whole app (logger, config, cache, DB connection pool)
+- You need exactly one shared resource across the whole app (DB connection pool, config, cache, logger)
 - Creating the object is expensive and should happen only once
 - All parts of the app must see the same state
 
-In this example, we build an application **Logger**. Every service (users, payments, ...) writes to it, and the log level is configured once at bootstrap.
+In this example, we build a **Database** client. Creating it opens a connection pool (10 connections), and the database server only accepts 25 connections in total. Every service (users, orders, ...) needs to run queries.
 
 ## ❌ Bad Practice
 
-Every service creates its own logger with `new`:
+Every service creates its own database with `new`:
 
 ```ts
-export class BadLogger {
-  private level: LogLevel = "info";
-  private readonly entries: LogEntry[] = [];
+export class BadDatabase {
+  private readonly pool = new ConnectionPool(); // opens 10 connections
 
-  // public constructor: anybody can create as many loggers as they want
+  // public constructor: anybody can create as many databases (pools) as they want
   constructor() {}
-  // ...
+
+  query(sql: string): Row[] {
+    // ...
+  }
 }
 
 export class BadUserService {
-  readonly logger = new BadLogger(); // Instance A
+  readonly db = new BadDatabase(); // pool #1
 }
 
-export class BadPaymentService {
-  readonly logger = new BadLogger(); // Instance B
+export class BadOrderService {
+  readonly db = new BadDatabase(); // pool #2, #3 ...
 }
 
-const appLogger = new BadLogger(); // Instance C
-appLogger.setLevel("debug");
-
-new BadPaymentService().charge(49); // debug log is silently dropped!
+new BadUserService(); // 10 connections
+new BadOrderService(); // 20 connections
+new BadOrderService(); // ❌ Error: Too many connections (20/25 in use)
 ```
 
 ### 🔥 Why This Is Bad
 
-1. **Multiple instances created**: every `new` runs the (possibly expensive) setup again
-2. **Inconsistent state**: setting the level on one logger does not affect the others
-3. **Wasted memory**: each instance keeps its own buffer, and logs are scattered across them
+1. **A new connection pool per call site**: every `new` runs the expensive setup again
+2. **State isn't shared**: each instance keeps its own pool and its own state
+3. **Exhausts DB connections**: a few call sites are enough to hit the server's connection limit
 
 ## ✅ Good Practice
 
 Make the constructor `private`, keep the only instance in a `private static` field, and expose it through `public static getInstance()`:
 
 ```ts
-export class Logger {
+export class Database {
   // private static instance (only one!)
-  private static instance: Logger | null = null;
+  private static instance: Database | null = null;
 
-  private level: LogLevel = "info";
-  private readonly entries: LogEntry[] = [];
+  private readonly pool = new ConnectionPool();
 
-  // private constructor: `new Logger()` is not allowed outside this class
+  // private constructor: `new Database()` is not allowed outside this class
   private constructor() {}
 
   // public static getInstance(): the global access point
-  static getInstance(): Logger {
-    if (!Logger.instance) {
-      Logger.instance = new Logger();
+  static getInstance(): Database {
+    if (!Database.instance) {
+      Database.instance = new Database();
     }
-    return Logger.instance;
+    return Database.instance;
   }
 
-  setLevel(level: LogLevel) {
-    this.level = level;
-  }
-
-  log(level: LogLevel, context: string, message: string) {
+  query(sql: string): Row[] {
     // ...
   }
 }
@@ -85,23 +81,21 @@ export class Logger {
 
 ```ts
 export class UserService {
-  private readonly logger = Logger.getInstance();
+  readonly db = Database.getInstance();
 }
 
-export class PaymentService {
-  private readonly logger = Logger.getInstance();
+export class OrderService {
+  readonly db = Database.getInstance();
 }
 
-// Configure once, at application bootstrap
-Logger.getInstance().setLevel("debug");
+const db = Database.getInstance();
+db.query("SELECT * FROM users WHERE id = 1");
 
-new UserService().register("john@example.com");
-new PaymentService().charge(49); // debug log is kept ✅
-
-Logger.getInstance() === Logger.getInstance(); // true
+new UserService().db === new OrderService().db; // true ✅ same instance
+DatabaseServer.getOpenConnections(); // 10, no matter how many services
 ```
 
-`new Logger()` is now a compile-time error, so there is no way to accidentally create a second instance.
+`new Database()` is now a compile-time error, so there is no way to accidentally open a second pool.
 
 ## ⚠️ Things to Keep in Mind
 

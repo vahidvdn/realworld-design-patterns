@@ -1,12 +1,15 @@
 import {
-  BadLogger,
-  BadPaymentService,
+  BadDatabase,
+  BadOrderService,
   BadUserService,
   main,
 } from "./bad-practice";
+import { ConnectionPool, DatabaseServer } from "./singleton-pattern";
 
 describe("Singleton Pattern bad practice", () => {
   beforeEach(() => {
+    ConnectionPool.reset();
+    DatabaseServer.reset();
     jest.spyOn(console, "log").mockImplementation(() => {});
   });
 
@@ -15,50 +18,44 @@ describe("Singleton Pattern bad practice", () => {
   });
 
   it("should create multiple instances", () => {
-    expect(new BadLogger()).not.toBe(new BadLogger());
+    expect(new BadDatabase()).not.toBe(new BadDatabase());
   });
 
-  it("should not share configuration (inconsistent state)", () => {
-    const appLogger = new BadLogger();
-    appLogger.setLevel("debug");
-
-    const paymentService = new BadPaymentService();
-    paymentService.charge(49);
-
-    expect(paymentService.logger.getLevel()).toBe("info");
-    // the debug log was dropped
-    expect(paymentService.logger.getEntries()).toHaveLength(1);
-  });
-
-  it("should scatter logs across instances", () => {
+  it("should create a new connection pool per call site", () => {
     const userService = new BadUserService();
-    const paymentService = new BadPaymentService();
+    const orderService = new BadOrderService();
 
-    userService.register("john@example.com");
-    paymentService.charge(49);
-
-    expect(userService.logger.getEntries()).toHaveLength(1);
-    expect(paymentService.logger.getEntries()).toHaveLength(1);
+    expect(userService.db.getPoolId()).toBe(1);
+    expect(orderService.db.getPoolId()).toBe(2);
+    expect(DatabaseServer.getOpenConnections()).toBe(2 * ConnectionPool.SIZE);
   });
 
-  it("should log debug messages when the level allows it", () => {
-    const logger = new BadLogger();
-    logger.setLevel("debug");
+  it("should not share state", () => {
+    const userService = new BadUserService();
+    const orderService = new BadOrderService();
 
-    logger.log("debug", "Test", "kept");
+    userService.findById(1);
+    orderService.findByUser(1);
 
-    expect(logger.getEntries()).toHaveLength(1);
+    expect(userService.db.getExecutedQueries()).toHaveLength(1);
+    expect(orderService.db.getExecutedQueries()).toHaveLength(1);
   });
 
-  it("should run the example with scattered, inconsistent loggers", () => {
+  it("should exhaust DB connections", () => {
+    new BadUserService();
+    new BadOrderService();
+
+    expect(() => new BadOrderService()).toThrow("Too many connections");
+  });
+
+  it("should run the example and run out of connections", () => {
     main();
 
-    const initCalls = (console.log as jest.Mock).mock.calls.filter(([msg]) =>
-      String(msg).startsWith("Logger initialized"),
+    expect(console.log).toHaveBeenCalledWith("Same instance:", false);
+    expect(console.log).toHaveBeenCalledWith("Open connections:", 20);
+    expect(console.log).toHaveBeenCalledWith(
+      "Error:",
+      "Too many connections (20/25 in use)",
     );
-    expect(initCalls).toHaveLength(3);
-    expect(console.log).toHaveBeenCalledWith("App logger entries:", 0);
-    expect(console.log).toHaveBeenCalledWith("User logger entries:", 1);
-    expect(console.log).toHaveBeenCalledWith("Payment logger entries:", 1);
   });
 });
