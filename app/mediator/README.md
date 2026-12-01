@@ -29,7 +29,6 @@ export class BadCheckout {
 
 export class BadPayment {
   constructor(
-    readonly method: string,
     private readonly inventory: BadInventory,
     private readonly email: BadEmail,
   ) {
@@ -57,29 +56,24 @@ export class BadInventory {
 }
 ```
 
-Now a new requirement comes in: **add PayPal for express checkout**. Looks harmless:
+Checkout works fine. But now we only want to **charge a monthly subscription fee**. It's just a payment: no product, no stock, no order email.
+
+We can't. `Payment` calls `Inventory` and `Email` by itself:
 
 ```ts
-const email = new BadEmail();
-const inventory = new BadInventory({ keyboard: 1 }, email);
-const card = new BadPayment("card", inventory, email);
-const checkout = new BadCheckout(card);
+payment.charge({ id: "SUB-1", item: "premium-plan", amount: 9, ... });
 
-// New: PayPal for express checkout
-const paypal = new BadPayment("paypal", inventory, email); // silently replaces inventory.payment!
-const expressCheckout = new BadCheckout(paypal);
-
-checkout.placeOrder(order); // out of stock
-// Payment (card): charged 49 EUR
-// Inventory: keyboard is out of stock
-// Payment (paypal): refunded 49 EUR   ❌ paid by card, refunded via PayPal
+// Payment: charged 9 EUR
+// Inventory: premium-plan is out of stock      ❌ why is inventory involved?
+// Payment: refunded 9 EUR                      ❌ the fee is refunded
+// Email: "Order SUB-1 cancelled" sent to john  ❌ the customer gets a wrong email
 ```
 
 ### 🔥 Why This Is Bad
 
 1. **Every component calls the others directly**: a spaghetti of dependencies (even a circular one between `Payment` and `Inventory`)
-2. **Change one, touch all of them**: adding a second payment method broke refunds inside `Inventory`, a class we never touched
-3. **Hard to reuse or test in isolation**: you can't create a `Payment` without an `Inventory` and an `Email`
+2. **Change one, touch all of them**: adding e.g. an `Invoice` step means editing `Payment`, `Inventory`, ...
+3. **Hard to reuse or test in isolation**: `Payment` can't charge anything without also reserving stock and sending order emails
 
 ## ✅ Good Practice
 
@@ -167,7 +161,14 @@ const checkout = new Checkout();
 new CheckoutMediator(checkout, new Payment(), new Inventory({ keyboard: 1 }), new Email());
 
 checkout.placeOrder(order); // charged → reserved → "Order A-100 confirmed"
-checkout.placeOrder({ ...order, id: "A-101" }); // charged → out of stock → refunded → "Order A-101 cancelled"
+```
+
+And the subscription fee? `Payment` doesn't know anybody else, so it just works on its own:
+
+```ts
+new Payment().charge({ id: "SUB-1", item: "premium-plan", amount: 9, ... });
+
+// Payment: charged 9 EUR ✅ nothing else happens
 ```
 
 Adding a new step (e.g. `Invoice`) means adding one component and one `case` in the mediator. No other component changes.
