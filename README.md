@@ -133,7 +133,7 @@ Contributing to a community project is always welcome. List of contributors:
 - [x] Singleton Pattern
 - [x] State Pattern
 - [x] Mediator Pattern
-- [ ] Iterator Pattern
+- [x] Iterator Pattern
 - [ ] Flyweight Pattern
 - [ ] Visitor Pattern
 
