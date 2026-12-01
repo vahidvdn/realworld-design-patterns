@@ -38,14 +38,15 @@ export class BadInventory {
 export class BadPayment {
   // Payment needs Inventory and Email
   constructor(
+    readonly method: string,
     private readonly inventory: BadInventory,
     private readonly email: BadEmail,
   ) {
-    inventory.payment = this; // circular dependency
+    inventory.payment = this; // circular dependency: overwrites any previous payment!
   }
 
   charge(order: Order) {
-    console.log(`Payment: charged ${order.amount} EUR`);
+    console.log(`Payment (${this.method}): charged ${order.amount} EUR`);
     if (this.inventory.reserve(order)) {
       // a.2
       this.email.send(order.email, `Order ${order.id} confirmed`); // a.4
@@ -53,7 +54,7 @@ export class BadPayment {
   }
 
   refund(order: Order) {
-    console.log(`Payment: refunded ${order.amount} EUR`);
+    console.log(`Payment (${this.method}): refunded ${order.amount} EUR`);
   }
 }
 
@@ -70,8 +71,13 @@ export function main() {
   // Wiring order matters, and every class depends on the others
   const email = new BadEmail();
   const inventory = new BadInventory({ keyboard: 1 }, email);
-  const payment = new BadPayment(inventory, email);
-  const checkout = new BadCheckout(payment);
+  const card = new BadPayment("card", inventory, email);
+  const checkout = new BadCheckout(card);
+
+  // A new requirement: add PayPal for express checkout.
+  // Its constructor silently replaces `inventory.payment` (hidden coupling)
+  const paypal = new BadPayment("paypal", inventory, email);
+  const expressCheckout = new BadCheckout(paypal);
 
   const order: Order = {
     id: "A-100",
@@ -81,10 +87,12 @@ export function main() {
     email: "john@example.com",
   };
 
-  checkout.placeOrder(order);
-  checkout.placeOrder({ ...order, id: "A-101" });
+  expressCheckout.placeOrder(order); // works: paid with PayPal, confirmed
 
-  console.log("Emails:", email.sent);
+  // Out of stock: the customer paid by card...
+  checkout.placeOrder({ ...order, id: "A-101" });
+  // ❌ ...but the refund goes to PayPal, because Inventory refunds
+  // whichever Payment was wired into it last
 }
 
 /* istanbul ignore next */
