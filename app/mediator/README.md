@@ -29,6 +29,7 @@ export class BadCheckout {
 
 export class BadPayment {
   constructor(
+    readonly method: string,
     private readonly inventory: BadInventory,
     private readonly email: BadEmail,
   ) {
@@ -56,10 +57,28 @@ export class BadInventory {
 }
 ```
 
+Now a new requirement comes in: **add PayPal for express checkout**. Looks harmless:
+
+```ts
+const email = new BadEmail();
+const inventory = new BadInventory({ keyboard: 1 }, email);
+const card = new BadPayment("card", inventory, email);
+const checkout = new BadCheckout(card);
+
+// New: PayPal for express checkout
+const paypal = new BadPayment("paypal", inventory, email); // silently replaces inventory.payment!
+const expressCheckout = new BadCheckout(paypal);
+
+checkout.placeOrder(order); // out of stock
+// Payment (card): charged 49 EUR
+// Inventory: keyboard is out of stock
+// Payment (paypal): refunded 49 EUR   ❌ paid by card, refunded via PayPal
+```
+
 ### 🔥 Why This Is Bad
 
 1. **Every component calls the others directly**: a spaghetti of dependencies (even a circular one between `Payment` and `Inventory`)
-2. **Change one, touch all of them**: adding e.g. an `Invoice` step means editing `Payment`, `Inventory`, ...
+2. **Change one, touch all of them**: adding a second payment method broke refunds inside `Inventory`, a class we never touched
 3. **Hard to reuse or test in isolation**: you can't create a `Payment` without an `Inventory` and an `Email`
 
 ## ✅ Good Practice
