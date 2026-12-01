@@ -131,7 +131,7 @@ Contributing to a community project is always welcome. List of contributors:
 - [x] Memento Pattern
 - [x] Facade Pattern
 - [x] Singleton Pattern
-- [ ] State Pattern
+- [x] State Pattern
 - [ ] Mediator Pattern
 - [ ] Iterator Pattern
 - [ ] Flyweight Pattern
