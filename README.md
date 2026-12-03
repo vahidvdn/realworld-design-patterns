@@ -135,7 +135,7 @@ Contributing to a community project is always welcome. List of contributors:
 - [x] Mediator Pattern
 - [x] Iterator Pattern
 - [x] Flyweight Pattern
-- [ ] Visitor Pattern
+- [x] Visitor Pattern
 
 ## Support
 
