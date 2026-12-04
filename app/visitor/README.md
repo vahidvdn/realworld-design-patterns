@@ -156,9 +156,43 @@ class HtmlExportStrategy {
 }
 ```
 
-The same exporter as a visitor:
+The same exporter, solved with a visitor:
 
 ```ts
+// 1. One method per block type
+interface BlockVisitor<R> {
+  visitHeading(block: Heading): R;
+  visitParagraph(block: Paragraph): R;
+  visitImage(block: Image): R;
+}
+
+// 2. Each block calls the matching method (double dispatch)
+interface Block {
+  accept<R>(visitor: BlockVisitor<R>): R;
+}
+
+class Heading implements Block {
+  constructor(readonly text: string) {}
+  accept<R>(visitor: BlockVisitor<R>): R {
+    return visitor.visitHeading(this);
+  }
+}
+
+class Paragraph implements Block {
+  constructor(readonly text: string) {}
+  accept<R>(visitor: BlockVisitor<R>): R {
+    return visitor.visitParagraph(this);
+  }
+}
+
+class Image implements Block {
+  constructor(readonly src: string, readonly alt: string) {}
+  accept<R>(visitor: BlockVisitor<R>): R {
+    return visitor.visitImage(this);
+  }
+}
+
+// 3. The exporter: no instanceof, every block type handled
 class HtmlExporter implements BlockVisitor<string> {
   visitHeading(block: Heading) {
     return `<h1>${block.text}</h1>`;
@@ -168,10 +202,22 @@ class HtmlExporter implements BlockVisitor<string> {
     return `<p>${block.text}</p>`;
   }
 
-  // forgot visitImage()? ❌ compile error:
-  // Class 'HtmlExporter' incorrectly implements interface 'BlockVisitor<string>'.
-  // Property 'visitImage' is missing in type 'HtmlExporter'.
+  visitImage(block: Image) {
+    return `<img src="${block.src}" alt="${block.alt}">`;
+  }
 }
+
+// 4. Usage: the block picks the right method itself
+const blocks: Block[] = [new Heading("Hi"), new Paragraph("Text"), new Image("a.png", "A")];
+blocks.map((block) => block.accept(new HtmlExporter()));
+// ['<h1>Hi</h1>', '<p>Text</p>', '<img src="a.png" alt="A">']
+```
+
+And if you forget `visitImage()`, it doesn't compile:
+
+```text
+Class 'HtmlExporter' incorrectly implements interface 'BlockVisitor<string>'.
+Property 'visitImage' is missing in type 'HtmlExporter' but required in type 'BlockVisitor<string>'.
 ```
 
 What the visitor improves:
