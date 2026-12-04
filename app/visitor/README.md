@@ -137,8 +137,53 @@ PDF:
 PDF blocks: 3 of 3     ✅
 ```
 
+## 🤔 Visitor vs Strategy
+
+`ExportService.export(blocks, exporter)` takes an exporter object and runs it, just like a [Strategy](../strategy-pattern/). So a visitor **is** a kind of strategy: a swappable operation. The difference is one extra dimension:
+
+- **Strategy**: one choice, _which algorithm_. Every strategy does the same job on the same kind of input (e.g. `authenticate()` with Google, Facebook or LinkedIn).
+- **Visitor**: two choices at once, _which operation_ (HTML, Markdown, PDF) × _which element type_ (Heading, Paragraph, Image). The result depends on both.
+
+With a plain strategy, every exporter has to check the block type itself:
+
+```ts
+class HtmlExportStrategy {
+  export(block: Block) {
+    if (block instanceof Heading) return `<h1>${block.text}</h1>`;
+    if (block instanceof Paragraph) return `<p>${block.text}</p>`;
+    // forgot Image? no error, it just returns undefined
+  }
+}
+```
+
+The same exporter as a visitor:
+
+```ts
+class HtmlExporter implements BlockVisitor<string> {
+  visitHeading(block: Heading) {
+    return `<h1>${block.text}</h1>`;
+  }
+
+  visitParagraph(block: Paragraph) {
+    return `<p>${block.text}</p>`;
+  }
+
+  // forgot visitImage()? ❌ compile error:
+  // Class 'HtmlExporter' incorrectly implements interface 'BlockVisitor<string>'.
+  // Property 'visitImage' is missing in type 'HtmlExporter'.
+}
+```
+
+What the visitor improves:
+
+1. **No type checks**: `block.accept(exporter)` lets the block itself call the matching `visit...()` method (_double dispatch_). No `instanceof`, no `switch`.
+2. **Forgetting a type is a compile error, not a silent `undefined`**: `BlockVisitor` lists one method per block type, so TypeScript checks every exporter is complete.
+3. **Adding a block type is safe**: add `visitVideo()` to `BlockVisitor`, and TypeScript points to every exporter that still needs it. With `instanceof` chains, you'd have to find them all yourself.
+4. **Each block gets the right type**: in `visitImage(block: Image)`, `block.src` is just there, no casting.
+
+**In short:** Strategy swaps _how one thing is done_. Visitor adds _new operations over several types_, and picks the right behavior per type automatically.
+
 ## ⚠️ Things to Keep in Mind
 
 - Visitor makes adding **operations** easy, but adding a new **block type** (e.g. `Video`) means adding a method to every visitor. Use it when the classes are stable and the operations keep growing.
 - Visitors can only use what the blocks expose publicly (here, `readonly` fields).
-- Why `accept()` and not just a `switch` on the block type? `accept()` lets each block pick the right `visit...()` method itself (this is called _double dispatch_), so there is no `switch` to forget to update.
